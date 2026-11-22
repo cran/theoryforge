@@ -5,7 +5,8 @@ test_that("tf_dossier includes the expected header, table row, and prereg", {
   out <- tf_dossier(panic)
   expect_true(grepl("# theoryforge dossier: Network theory of panic disorder",
                     out, fixed = TRUE))
-  expect_true(grepl("- Aggregate rigour score: 84.8/100", out, fixed = TRUE))
+  expect_true(grepl("- Aggregate rigour score: 87.3/100\n- Checklist coverage: 0.92\n",
+                    out, fixed = TRUE))
   expect_true(grepl("| falsifiability | pass | 1.0 | 0.15 |", out, fixed = TRUE))
   expect_true(grepl("## Preregistration", out, fixed = TRUE))
   expect_true(grepl("# Preregistration: Network theory of panic disorder",
@@ -33,6 +34,16 @@ test_that("tf_dossier reflects severity and provenance placeholders", {
   expect_true(grepl("- w1: severity 0.1, risk 0.1", out, fixed = TRUE))
   expect_true(grepl("_No provenance recorded._", out, fixed = TRUE))
   expect_true(grepl("Gate: blocked", out, fixed = TRUE))
+})
+
+test_that("tf_dossier names the rubric for what it is", {
+  # Once in the dossier's own severity list and once in the preregistration
+  # appended to it.
+  out <- tf_dossier(tf_read(tf_fixture_path("panic-network.theory.yaml")))
+  heading <- "\n## Severity (pre-data rubric of claim form)\n"
+  expect_identical(lengths(regmatches(out, gregexpr(heading, out, fixed = TRUE))), 2L)
+  expect_false(grepl("\n## Severity\n", out, fixed = TRUE))
+  expect_true(grepl("- pred1: severity 1.0, risk 0.9\n", out, fixed = TRUE))
 })
 
 test_that("tf_dossier output ends with a single trailing newline (LF)", {

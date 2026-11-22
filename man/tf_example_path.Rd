@@ -7,11 +7,13 @@
 tf_example_path(name)
 }
 \arguments{
-\item{name}{File name, e.g. \code{"panic-network.theory.yaml"}. See
+\item{name}{File name, for example \code{"panic-network.theory.yaml"}. See
 \code{\link[=tf_example_names]{tf_example_names()}}.}
 }
 \value{
-The path to the installed file.
+The path to the installed file. A \code{name} that matches no
+installed file stops with an error that lists the names
+\code{\link[=tf_example_names]{tf_example_names()}} returns.
 }
 \description{
 Path to a packaged example file

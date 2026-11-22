@@ -10,23 +10,58 @@ tf_add_prediction(
   statement,
   type,
   derives_from = NULL,
-  diagnostic_vs = NULL
+  diagnostic_vs = NULL,
+  severity = NULL,
+  test = NULL
 )
 }
 \arguments{
 \item{theory}{A theory object (named list).}
 
-\item{id, statement, type}{Prediction fields.}
+\item{id}{The prediction's identifier.}
+
+\item{statement}{The claim in words.}
+
+\item{type}{The form of the claim, one of four. \code{"existence"} asserts
+that an effect or relation exists, without a direction.
+\code{"directional"} asserts a sign or an order, including comparisons,
+interactions, the invariance of a direction across groups and claims that
+an effect occurs only when a condition holds. \code{"interval"} asserts
+that a quantity lies in a stated range, the range the theory permits.
+\code{"point"} asserts one value, with the tolerance that measurement
+requires. The tolerance comes from measurement, and the theory itself
+permits only the one value. The label is self-declared, and no function
+checks it against the statement.}
 
 \item{derives_from, diagnostic_vs}{Optional character vectors.}
+
+\item{severity}{Optional declared pre-data severity from 0 to 1, stored only
+when given. The checklist's risk_severity item reads it, and reads the
+claim-form rubric's value (\code{\link[=tf_severity]{tf_severity()}}) for a prediction that declares
+none. \code{\link[=tf_dossier]{tf_dossier()}} sets the two side by side.}
+
+\item{test}{Optional sampling plan for testing the prediction, a named list
+of any of \code{n_planned}, \code{unit}, \code{alpha}, \code{sided}
+(\code{"two"} or \code{"one"}), \code{sesoi} and \code{sesoi_scale} (the
+smallest effect of interest and its scale), \code{power} or
+\code{decision_probability} with an optional \code{power_lo} and
+\code{power_hi}, \code{method}, \code{design_ref} and
+\code{justification}. It is stored only when given. \code{\link[=tf_preregister]{tf_preregister()}}
+lists it after the hypotheses, and nothing scores it.}
 }
 \value{
 The (mutated) theory object.
 }
 \description{
-Add a prediction to a theory (BUILDING mode)
+Appends a prediction and a provenance entry, returning the mutated theory.
 }
 \examples{
 tf_theory("demo-1", "A demonstration theory") |>
   tf_add_prediction("h1", "Arousal precedes threat appraisal.", "directional")
+
+# A prediction with the sampling plan of its test.
+tf_theory("demo-1", "A demonstration theory") |>
+  tf_add_prediction("h1", "The switch cost lies between 20 and 60 ms.", "interval",
+                    test = list(n_planned = 48, unit = "participants", alpha = 0.05,
+                                sided = "two", power = 0.9))
 }

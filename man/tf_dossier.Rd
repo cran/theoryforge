@@ -7,7 +7,7 @@
 tf_dossier(theory)
 }
 \arguments{
-\item{theory}{A theory object (named list), e.g. from \code{\link[=tf_read]{tf_read()}}.}
+\item{theory}{A theory object (named list), such as one from \code{\link[=tf_read]{tf_read()}}.}
 }
 \value{
 The dossier Markdown as a single string (LF line endings, single
@@ -15,9 +15,26 @@ trailing newline).
 }
 \description{
 Assembles a reviewer-facing audit bundle: the header, the rigour-checklist
-table, the severity list, the provenance list, and the appended
-preregistration document. The output is deterministic, so the same theory
-always yields the same dossier.
+table, the severity list, the test record, the evidence, the provenance list
+and the appended preregistration document. The output is deterministic, so
+the same theory always yields the same dossier.
+}
+\details{
+The header gives the checklist version, the aggregate score, the checklist
+coverage, the gate and the blockers that failed. The rigour table prints
+\code{n/a} for an item with nothing to assess. The severity list gives each
+prediction's claim-form rubric values and, when the prediction declares a
+severity, that value too, with a note when it exceeds the rubric by more
+than 0.2. The test record lists every test outcome in file order, with what
+it found and the observation, date and registration it records, and with
+the post-data severity of \code{\link[=tf_post_data_severity]{tf_post_data_severity()}} where it can be
+computed, an open bound written as \code{-inf} or \code{inf}. The
+evidence lists the prediction each entry supports, its direction and its
+DOI. The implied independencies appear once, in the preregistration.
+
+It stops, as \code{\link[=tf_check]{tf_check()}} does, when a test outcome's \code{passed} is
+present and not \code{TRUE} or \code{FALSE}, or when a prediction's
+\code{severity} is not a finite number from 0 to 1.
 }
 \examples{
 theory <- tf_theory("demo-1", "A demonstration theory") |>

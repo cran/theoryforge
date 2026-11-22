@@ -27,14 +27,25 @@ test_that("tf_preregister writes the file when a path is given", {
   txt <- tf_preregister(theory, p)
   raw <- readBin(p, "raw", n = file.info(p)$size)
   expect_false(any(raw == as.raw(13L)))  # LF only
-  expect_identical(rawToChar(raw), txt)
+  # Bytes against bytes, so the check holds in a session whose charset is not
+  # UTF-8.
+  expect_identical(raw, charToRaw(enc2utf8(txt)))
 })
 
-test_that("derivation chain verified reflects the rigour item status", {
+test_that("the derivation line reflects the rigour item status", {
   panic <- tf_read(tf_fixture_path("panic-network.theory.yaml"))
   weak <- tf_read(tf_fixture_path("weak-theory.theory.yaml"))
-  expect_true(grepl("Derivation chain verified: yes", tf_preregister(panic), fixed = TRUE))
-  expect_true(grepl("Derivation chain verified: no", tf_preregister(weak), fixed = TRUE))
+  expect_true(grepl("Derivation references resolve: yes", tf_preregister(panic), fixed = TRUE))
+  expect_true(grepl("Derivation references resolve: no", tf_preregister(weak), fixed = TRUE))
+})
+
+test_that("the severity heading names the rubric for what it is", {
+  # The values grade the form of each claim before any data, so the heading
+  # says so. The per-prediction lines keep their shape for readers that parse them.
+  out <- tf_preregister(tf_read(tf_fixture_path("panic-network.theory.yaml")))
+  expect_true(grepl(paste0("\n## Severity (pre-data rubric of claim form)\n",
+                           "- pred1: severity 1.0, risk 0.9\n"), out, fixed = TRUE))
+  expect_false(grepl("\n## Severity\n", out, fixed = TRUE))
 })
 
 test_that("a theory with no predictions emits the placeholder", {

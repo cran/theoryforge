@@ -32,7 +32,7 @@ theory <- tf_theory("panic-network", "A network theory of panic") |>
                     "point", derives_from = "p1")
 
 isTRUE(tf_validate(theory)) # structural checks: required fields and enums
-# also checks referential integrity of ids and cross-references
+# also ids, cross-references and the rest of the schema
 isTRUE(tf_validate(theory, full = TRUE))
 
 ## ----validate-failure, error = TRUE-------------------------------------------
@@ -44,7 +44,9 @@ tf_validate(broken, full = TRUE)
 
 ## ----build-more---------------------------------------------------------------
 extended <- theory |>
-  tf_add_assumption("a1", "Arousal is measured at rest.", added_for = "h1") |>
+  tf_add_alternative("alt_cognitive", "Cognitive model of panic",
+                     key_constructs = "catastrophic misinterpretation") |>
+  tf_add_assumption("a1", "Arousal is measured at rest.", protects = "h1") |>
   tf_set_formal_model("sem", spec_ref = "panic-sem.lavaan")
 
 ## ----provenance-entries-------------------------------------------------------
@@ -102,4 +104,8 @@ sim <- tf_simulate(theory, steps = 5)
 unlist(sim$states)
 unlist(sim$trajectory[[1]]) # the common initial state
 unlist(sim$trajectory[[6]]) # after five Euler steps
+
+## ----simulate-exact-----------------------------------------------------------
+exact <- tf_simulate(theory, steps = 5, method = "exact")
+unlist(exact$trajectory[[6]]) # the exact solution at time 0.5
 

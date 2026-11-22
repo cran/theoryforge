@@ -66,6 +66,11 @@ NULL
 # How many advisory steps the development roadmap places side by side.
 .tf_ROADMAP_COLS <- 3L
 
+# The relation and the prediction type as a label: the enum value, or "" when
+# it is absent (API_SPEC.md section 3, "Reading a theory").
+.tf_rel <- function(p) .tf_enum_str(p, "relation", .tf_RELATION)
+.tf_ptype <- function(p) .tf_enum_str(p, "type", .tf_PRED_TYPE)
+
 .tf_fill <- function(role) {
   fc <- .tf_FILLS[[role]]
   sprintf('fillcolor="%s", color="%s"', fc[[1L]], fc[[2L]])
@@ -117,13 +122,16 @@ NULL
   lines <- .tf_prelude("nomological_net", "LR")
   for (c in .tf_list(T, "constructs")) {
     lines <- c(lines, sprintf('  "%s" [label="%s", %s];',
-                              .tf_esc(.tf_get(c, "id")), .tf_wrap(.tf_get(c, "label")),
+                              .tf_esc(.tf_str(c, "id")), .tf_wrap(.tf_str(c, "label")),
                               .tf_fill("construct")))
   }
   for (p in .tf_list(T, "propositions")) {
-    lines <- c(lines, sprintf('  "%s" -> "%s" [label="%s"];',
-                              .tf_esc(.tf_get(p, "from")), .tf_esc(.tf_get(p, "to")),
-                              .tf_esc(.tf_get(p, "relation"))))
+    # An association states covariance with no direction (API_SPEC.md section
+    # 28), so its edge is drawn without arrowheads.
+    undirected <- if (.tf_rel(p) %in% .tf_BIDIRECTED) ", dir=none" else ""
+    lines <- c(lines, sprintf('  "%s" -> "%s" [label="%s"%s];',
+                              .tf_esc(.tf_str(p, "from")), .tf_esc(.tf_str(p, "to")),
+                              .tf_esc(.tf_rel(p)), undirected))
   }
   lines <- c(lines, "}")
   paste0(paste(lines, collapse = "\n"), "\n")
@@ -137,7 +145,7 @@ NULL
     action <- .tf_str(s, "action")
     detail <- .tf_str(s, "detail")
     label <- paste0(.tf_esc(action),
-                    if (nzchar(trimws(detail))) paste0("\\n", .tf_wrap(detail, 26L)) else "")
+                    if (nzchar(.tf_trim(detail))) paste0("\\n", .tf_wrap(detail, 26L)) else "")
     lines <- c(lines, sprintf('  "n%d" [label="%s"];', i, label))
   }
   if (length(steps) >= 2L) {
@@ -149,17 +157,63 @@ NULL
   paste0(paste(lines, collapse = "\n"), "\n")
 }
 
+# An id the causal_dag view writes bare: one that DOT reads as an identifier
+# without quotes and that is not one of DOT's keywords, which Graphviz matches
+# in any case (API_SPEC.md section 5). dagitty reads every such id as written.
+# PCRE's "$" also matches before a final newline, so the pattern ends at "\z",
+# the end of the string, as Python's fullmatch() does.
+.tf_DAG_BARE <- "^[A-Za-z_][A-Za-z0-9_]*\\z"
+.tf_DOT_KEYWORDS <- c("node", "edge", "graph", "digraph", "subgraph", "strict")
+# dagitty refuses a node with either name even when it is quoted. It compares
+# the name exactly, so `Node` is exported, quoted.
+.tf_DAGITTY_RESERVED <- c("node", "graph")
+
+# An id as the causal_dag view writes it: bare when DOT reads it bare, and
+# otherwise double-quoted with each double quote escaped by a backslash. Other
+# backslashes are kept as they are, because dagitty does not unescape them, so
+# the id reads back as written. The two ids dagitty reserves cannot be written
+# at all.
+.tf_dag_id <- function(s) {
+  if (s %in% .tf_DAGITTY_RESERVED) {
+    stop(sprintf("causal_dag cannot export construct id '%s': dagitty reserves it", s),
+         call. = FALSE)
+  }
+  if (grepl(.tf_DAG_BARE, s, perl = TRUE) && !(.tf_ascii_lower(s) %in% .tf_DOT_KEYWORDS)) {
+    return(s)
+  }
+  paste0('"', gsub('"', '\\"', s, fixed = TRUE), '"')
+}
+
 .tf_causal_dag <- function(T) {
-  # The causal subgraph is emitted as written, with no acyclicity check. A
-  # theory with a feedback loop (the panic-network example has one) therefore
-  # yields a cyclic graph inside a `dag` block, which dagitty will reject.
-  # The view is an export and stays one; tf_implications() is where the same
-  # subgraph is checked and refused when it is cyclic.
+  # The graph tf_implications() reads (API_SPEC.md sections 5 and 27): a line
+  # per directed relation, and a bidirected line per association between two
+  # constructs that a directed relation names, in proposition file order. It is
+  # emitted as written, with no acyclicity check, so a theory with a feedback
+  # loop (the panic-network example has one) yields a cyclic graph inside a
+  # `dag` block. dagitty accepts it but reads it by d-separation, which a cyclic
+  # model is guaranteed to satisfy only in special cases, a linear model among
+  # them (Bongers et al., 2021, Theorem 6.3). tf_implications() refuses the
+  # graph by default and reads it by sigma-separation with cycles = "sigma".
+  props <- .tf_list(T, "propositions")
+  vertices <- character(0)
+  for (p in props) {
+    if (.tf_rel(p) %in% .tf_DIRECTED) {
+      vertices <- c(vertices, .tf_str(p, "from"), .tf_str(p, "to"))
+    }
+  }
   lines <- c("dag {")
-  for (p in .tf_list(T, "propositions")) {
-    rel <- .tf_get(p, "relation")
-    if (length(rel) == 1L && !is.na(rel) && rel %in% .tf_CAUSAL) {
-      lines <- c(lines, sprintf("  %s -> %s", .tf_str(p, "from"), .tf_str(p, "to")))
+  # Each id goes through .tf_dag_id(), `from` before `to`, so a refused id is
+  # the first one the view would write.
+  for (p in props) {
+    frm <- .tf_str(p, "from")
+    to <- .tf_str(p, "to")
+    if (.tf_rel(p) %in% .tf_DIRECTED) {
+      a <- .tf_dag_id(frm)
+      lines <- c(lines, sprintf("  %s -> %s", a, .tf_dag_id(to)))
+    } else if (.tf_rel(p) %in% .tf_BIDIRECTED && frm != to &&
+               frm %in% vertices && to %in% vertices) {
+      a <- .tf_dag_id(frm)
+      lines <- c(lines, sprintf("  %s <-> %s", a, .tf_dag_id(to)))
     }
   }
   lines <- c(lines, "}")
@@ -171,7 +225,9 @@ NULL
   spec <- tf_checklist()
   criterion <- vapply(spec$items, function(s) .tf_str(s, "criterion"), character(1L))
   names(criterion) <- vapply(spec$items, function(s) .tf_str(s, "id"), character(1L))
-  todo <- Filter(function(it) !identical(it$status, "pass"), rep$items)
+  # An item with nothing to assess asks for no work, so only failed and warned
+  # items are steps.
+  todo <- Filter(function(it) it$status %in% c("fail", "warn"), rep$items)
   # Blockers before advisories, and heavier checks before lighter ones. The
   # order is the recommendation: a reader who works down the column addresses
   # what gates the theory first, rather than whatever the checklist happens to
@@ -186,7 +242,7 @@ NULL
   # as this theory's outstanding work rather than an anonymous list.
   lines <- c(lines, sprintf(
     '  "roadmap" [shape=ellipse, label="%s\\nscore %s, gate %s", fillcolor="%s", color="%s", fontcolor="#FFFFFF"];',
-    .tf_wrap(.tf_get(T, "title"), 20L), .tf_fmt(rep$aggregate_score), .tf_esc(rep$gate),
+    .tf_wrap(.tf_str(T, "title"), 20L), .tf_fmt(rep$aggregate_score), .tf_esc(rep$gate),
     .tf_INK, .tf_INK))
   if (length(todo) == 0L) {
     lines <- c(lines, sprintf('  "all_checks_pass" [label="all checks pass", %s];',
@@ -236,19 +292,45 @@ NULL
   paste0(paste(lines, collapse = "\n"), "\n")
 }
 
+# Each test outcome as list(pid, node, role, date), in file order. The k-th
+# outcome of one prediction, from the second on, takes the node suffix "#<k>".
+# A replication thus gets a node and an edge of its own, which Graphviz would
+# otherwise merge into the first, showing only the last result. "#" lies
+# outside the ids the shipped theories use, so the suffix cannot meet a sibling
+# prediction such as h1_2, as "_2" would. When a prediction has several
+# outcomes, each carries its date, when it has one, so that they can be told
+# apart (API_SPEC.md section 12).
+.tf_outcome_nodes <- function(T) {
+  tos <- .tf_list(T, "test_outcomes")
+  pids <- vapply(tos, function(t) .tf_str(t, "prediction_id"), character(1))
+  out <- vector("list", length(tos))
+  for (i in seq_along(tos)) {
+    t <- tos[[i]]
+    pid <- pids[[i]]
+    k <- sum(pids[seq_len(i)] == pid)
+    date <- .tf_str(t, "date")
+    out[[i]] <- list(
+      pid = pid,
+      node = if (k == 1L) pid else paste0(pid, "#", k),
+      role = if (isTRUE(.tf_get(t, "passed"))) "passed" else "failed",
+      date = if (sum(pids == pid) > 1L && .tf_ne_str(date)) date else ""
+    )
+  }
+  out
+}
+
 .tf_pipeline <- function(T) {
   lines <- .tf_prelude("pipeline", "LR")
   for (p in .tf_list(T, "predictions")) {
     lines <- c(lines, sprintf('  "%s" [label="%s\\n%s", %s];',
-                              .tf_esc(.tf_get(p, "id")), .tf_esc(.tf_get(p, "id")),
-                              .tf_esc(.tf_get(p, "type")), .tf_fill("prediction")))
+                              .tf_esc(.tf_str(p, "id")), .tf_esc(.tf_str(p, "id")),
+                              .tf_esc(.tf_ptype(p)), .tf_fill("prediction")))
   }
-  for (t in .tf_list(T, "test_outcomes")) {
-    pid <- .tf_str(t, "prediction_id")
-    rid <- paste0("result_", pid)
-    role <- if (isTRUE(.tf_get(t, "passed"))) "passed" else "failed"
-    lines <- c(lines, sprintf('  "%s" [label="%s", %s];', .tf_esc(rid), role, .tf_fill(role)))
-    lines <- c(lines, sprintf('  "%s" -> "%s";', .tf_esc(pid), .tf_esc(rid)))
+  for (o in .tf_outcome_nodes(T)) {
+    rid <- paste0("result_", o$node)
+    label <- paste0(o$role, if (nzchar(o$date)) paste0("\\n", .tf_esc(o$date)))
+    lines <- c(lines, sprintf('  "%s" [label="%s", %s];', .tf_esc(rid), label, .tf_fill(o$role)))
+    lines <- c(lines, sprintf('  "%s" -> "%s";', .tf_esc(o$pid), .tf_esc(rid)))
   }
   lines <- c(lines, "}")
   paste0(paste(lines, collapse = "\n"), "\n")
@@ -257,23 +339,23 @@ NULL
 .tf_context <- function(T) {
   lines <- .tf_prelude("context", "LR")
   lines <- c(lines, sprintf('  "theory" [shape=ellipse, label="%s", fillcolor="%s", color="%s", fontcolor="#FFFFFF"];',
-                            .tf_wrap(.tf_get(T, "title"), 20L), .tf_INK, .tf_INK))
+                            .tf_wrap(.tf_str(T, "title"), 20L), .tf_INK, .tf_INK))
   for (c in .tf_list(T, "constructs")) {
-    cid <- .tf_esc(.tf_get(c, "id"))
+    cid <- .tf_esc(.tf_str(c, "id"))
     lines <- c(lines, sprintf('  "%s" [label="%s", %s];', cid,
-                              .tf_wrap(.tf_get(c, "label")), .tf_fill("construct")))
+                              .tf_wrap(.tf_str(c, "label")), .tf_fill("construct")))
     lines <- c(lines, sprintf('  "theory" -> "%s";', cid))
   }
-  bcs <- .tf_list(T, "boundary_conditions")
+  bcs <- .tf_str_list(.tf_get(T, "boundary_conditions"))
   for (i in seq_along(bcs)) {
     lines <- c(lines, sprintf('  "scope%d" [shape=note, style="filled", label="%s", %s];',
                               i, .tf_wrap(bcs[[i]]), .tf_fill("scope")))
     lines <- c(lines, sprintf('  "scope%d" -> "theory" [style=dotted, label="holds within"];', i))
   }
   for (a in .tf_list(T, "alternatives")) {
-    aid <- .tf_esc(.tf_get(a, "id"))
+    aid <- .tf_esc(.tf_str(a, "id"))
     lines <- c(lines, sprintf('  "%s" [style="rounded,filled,dashed", label="%s", %s];',
-                              aid, .tf_wrap(.tf_get(a, "label")), .tf_fill("rival")))
+                              aid, .tf_wrap(.tf_str(a, "label")), .tf_fill("rival")))
     lines <- c(lines, sprintf('  "theory" -> "%s" [style=dashed, label="contrasts with"];', aid))
   }
   lines <- c(lines, "}")
@@ -292,43 +374,40 @@ NULL
   lines <- .tf_prelude("workflow", "LR")
   lines <- c(lines, .tf_cluster_open("build", "building"))
   for (c in .tf_list(T, "constructs")) {
-    lines <- c(lines, sprintf('    "%s" [label="%s", %s];', .tf_esc(.tf_get(c, "id")),
-                              .tf_wrap(.tf_get(c, "label"), 16L), .tf_fill("construct")))
+    lines <- c(lines, sprintf('    "%s" [label="%s", %s];', .tf_esc(.tf_str(c, "id")),
+                              .tf_wrap(.tf_str(c, "label"), 16L), .tf_fill("construct")))
   }
   lines <- c(lines, "  }", .tf_cluster_open("relate", "propositions"))
   for (p in .tf_list(T, "propositions")) {
     lines <- c(lines, sprintf('    "prop_%s" [label="%s\\n%s", %s];',
-                              .tf_esc(.tf_get(p, "id")), .tf_esc(.tf_get(p, "id")),
-                              .tf_esc(.tf_get(p, "relation")), .tf_fill("proposition")))
+                              .tf_esc(.tf_str(p, "id")), .tf_esc(.tf_str(p, "id")),
+                              .tf_esc(.tf_rel(p)), .tf_fill("proposition")))
   }
   lines <- c(lines, "  }", .tf_cluster_open("predict", "predictions"))
   for (p in .tf_list(T, "predictions")) {
     lines <- c(lines, sprintf('    "pred_%s" [label="%s\\n%s", %s];',
-                              .tf_esc(.tf_get(p, "id")), .tf_esc(.tf_get(p, "id")),
-                              .tf_esc(.tf_get(p, "type")), .tf_fill("prediction")))
+                              .tf_esc(.tf_str(p, "id")), .tf_esc(.tf_str(p, "id")),
+                              .tf_esc(.tf_ptype(p)), .tf_fill("prediction")))
   }
   lines <- c(lines, "  }", .tf_cluster_open("test", "testing"))
-  for (t in .tf_list(T, "test_outcomes")) {
-    pid <- .tf_esc(.tf_get(t, "prediction_id"))
-    role <- if (isTRUE(.tf_get(t, "passed"))) "passed" else "failed"
-    lines <- c(lines, sprintf('    "outcome_%s" [label="%s\\n%s", %s];',
-                              pid, pid, role, .tf_fill(role)))
+  outcomes <- .tf_outcome_nodes(T)
+  for (o in outcomes) {
+    label <- paste0(.tf_esc(o$pid), "\\n", o$role,
+                    if (nzchar(o$date)) paste0("\\n", .tf_esc(o$date)))
+    lines <- c(lines, sprintf('    "outcome_%s" [label="%s", %s];',
+                              .tf_esc(o$node), label, .tf_fill(o$role)))
   }
   lines <- c(lines, "  }")
   for (p in .tf_list(T, "propositions")) {
-    lines <- c(lines, sprintf('  "%s" -> "prop_%s";', .tf_esc(.tf_get(p, "from")), .tf_esc(.tf_get(p, "id"))))
+    lines <- c(lines, sprintf('  "%s" -> "prop_%s";', .tf_esc(.tf_str(p, "from")), .tf_esc(.tf_str(p, "id"))))
   }
   for (pred in .tf_list(T, "predictions")) {
-    df <- .tf_get(pred, "derives_from")
-    if (!is.null(df)) {
-      for (src in as.character(unlist(df))) {
-        lines <- c(lines, sprintf('  "prop_%s" -> "pred_%s";', .tf_esc(src), .tf_esc(.tf_get(pred, "id"))))
-      }
+    for (src in .tf_str_list(.tf_get(pred, "derives_from"))) {
+      lines <- c(lines, sprintf('  "prop_%s" -> "pred_%s";', .tf_esc(src), .tf_esc(.tf_str(pred, "id"))))
     }
   }
-  for (t in .tf_list(T, "test_outcomes")) {
-    pid <- .tf_esc(.tf_get(t, "prediction_id"))
-    lines <- c(lines, sprintf('  "pred_%s" -> "outcome_%s";', pid, pid))
+  for (o in outcomes) {
+    lines <- c(lines, sprintf('  "pred_%s" -> "outcome_%s";', .tf_esc(o$pid), .tf_esc(o$node)))
   }
   lines <- c(lines, "}")
   paste0(paste(lines, collapse = "\n"), "\n")
@@ -338,7 +417,7 @@ NULL
 # viewBox on its own leaves the image with no intrinsic size, so a browser
 # resolves `width: auto` to the full width of the container and scales the
 # declared 13px type by whatever factor that implies. The three chart views
-# declare different viewBox widths, so the same label then rendered at a
+# declare different viewBox widths, so the same label would render at a
 # different size in each figure. Stating width and height gives each view its
 # natural size wherever it is embedded, which is what the rendered Graphviz
 # views already do, and leaves the stylesheet free to shrink a wide chart on a
@@ -352,10 +431,9 @@ NULL
 # The outline carries the set structure, so it is drawn in the teal already used
 # for construct borders elsewhere in the palette. That colour clears the 3:1
 # contrast floor for graphical objects (WCAG 1.4.11) against both the light
-# paper and the dark page, whereas the former navy outline fell below it on a
-# dark background and took the whole figure with it. The translucent fill is
-# decorative reinforcement only: no opacity composites to a readable ratio on a
-# dark page, which is why the boundary has to do the work.
+# paper and the dark page. The translucent fill is decorative reinforcement
+# only: no opacity composites to a readable ratio on a dark page, which is why
+# the boundary has to do the work.
 .tf_vcircle <- function(cx, cy, r) {
   sprintf('  <circle cx="%d" cy="%d" r="%d" fill="#4e79a7" fill-opacity="0.35" stroke="#1e7b7b"/>', cx, cy, r)
 }
@@ -376,9 +454,7 @@ NULL
     nm <- .tf_str(c, "label")
     if (!nzchar(nm)) nm <- .tf_str(c, "id")
     nms <- c(nms, nm)
-    bc <- .tf_get(c, "boundary_conditions")
-    s <- if (is.null(bc)) character(0) else unique(as.character(unlist(bc)))
-    setlist[[length(setlist) + 1L]] <- s
+    setlist[[length(setlist) + 1L]] <- unique(.tf_str_list(.tf_get(c, "boundary_conditions")))
   }
   out <- c(.tf_svg_open(380L, 300L),
            '  <text x="190" y="24" text-anchor="middle" font-size="15">Construct scope overlap</text>')
@@ -411,7 +487,8 @@ NULL
   paste0(paste(out, collapse = "\n"), "\n")
 }
 
-.tf_STATUS_COLOUR <- c(pass = "#4caf50", warn = "#ff9800", fail = "#f44336")
+# An item with nothing to assess (n/a), like any other status, is grey.
+.tf_STATUS_COLOUR <- c(pass = "#4caf50", warn = "#ff9800", fail = "#f44336", "n/a" = "#9e9e9e")
 
 .tf_rigor <- function(T) {
   rep <- tf_check(T)
@@ -446,8 +523,10 @@ NULL
   # each value label trails its own bar.
   bar_x <- 20L + (if (n) max(nchar(labels)) else 0L) * 8L + 10L
   width <- bar_x + 250L  # 200 for a full bar, then the gap and the value label
+  # The bars rank the form of each claim before any data (API_SPEC section 9),
+  # which the title says. At 18 characters it fits the narrowest chart, W = 280.
   out <- c(.tf_svg_open(width, h),
-           '  <text x="20" y="26" font-size="15">Prediction severity</text>')
+           '  <text x="20" y="26" font-size="15">Pre-data riskiness</text>')
   if (n == 0L) {
     out <- c(out, '  <text x="20" y="54">(no predictions)</text>')
   } else {
@@ -469,21 +548,47 @@ NULL
 #'
 #' Produces a deterministic diagram IR string for the requested type. The
 #' \code{engine} argument is accepted but has no effect, because the IR is
-#' engine independent (Graphviz DOT for the two digraphs, dagitty syntax for
-#' the causal DAG).
+#' engine independent (Graphviz DOT for the six digraph views, dagitty syntax
+#' for the causal DAG and SVG for the \code{venn}, \code{rigour} and
+#' \code{severity} views).
+#'
+#' The causal DAG is read by \pkg{dagitty} and drawn by the apps with Graphviz.
+#' It writes a construct id bare only when the id is made of ASCII letters,
+#' digits and underscores, does not begin with a digit and is not a DOT keyword.
+#' The keywords are \code{node}, \code{edge}, \code{graph}, \code{digraph},
+#' \code{subgraph} and \code{strict}, in any case. Any other id is
+#' double-quoted, with a double quote inside it escaped by a backslash, so
+#' \code{self-efficacy} stays one node, which dagitty would otherwise read as
+#' two. The view stops when it would write the id \code{node} or \code{graph},
+#' which dagitty refuses even quoted.
+#'
+#' The pipeline and workflow views give every test outcome a node of its own.
+#' The first outcome of a prediction is `result_<id>` (`outcome_<id>` in the
+#' workflow) and each later one `result_<id>#<k>` (`outcome_<id>#<k>`), where
+#' `<k>` counts the prediction's outcomes in file order, so a failed
+#' replication is not merged into an earlier pass. When a prediction has
+#' several outcomes, each label also carries the outcome's date.
+#'
+#' The \code{development_roadmap} and \code{rigour} views score the checklist,
+#' so they stop, as [tf_check()] does, when a test outcome's \code{passed} is
+#' present and not \code{TRUE} or \code{FALSE}, or when a prediction's
+#' \code{severity} is not a finite number from 0 to 1.
 #'
 #' @param theory A theory object (named list).
 #' @param type One of \code{"nomological_net"} (default), \code{"provenance"},
 #'   \code{"causal_dag"}, \code{"development_roadmap"}, \code{"pipeline"},
-#'   \code{"context"} (the theory, its scope, and its rivals),
+#'   \code{"context"} (the theory, its scope and its rivals),
 #'   \code{"workflow"} (the building-to-testing pipeline), \code{"venn"}
-#'   (construct scope overlap, as an SVG), \code{"rigour"} (the checklist as a
-#'   status grid, as an SVG), or \code{"severity"} (per-prediction severity
-#'   bars, as an SVG).
+#'   (the scope overlap of the first three constructs in file order, each
+#'   taken as the set of its boundary conditions, as an SVG), \code{"rigour"}
+#'   (the checklist as a status grid, as an SVG) or \code{"severity"} (the
+#'   claim-form riskiness of each prediction, the \code{computed_severity} of
+#'   [tf_severity()], as bars in an SVG).
 #' @param engine Rendering engine label, accepted but unused (default
 #'   \code{"graphviz"}).
-#' @return A single string ending in a newline. Graphviz DOT for the digraphs,
-#'   dagitty syntax for the causal DAG, and SVG for the Venn.
+#' @return A single string ending in a newline: Graphviz DOT for the digraphs,
+#'   dagitty syntax for the causal DAG and SVG for the \code{venn},
+#'   \code{rigour} and \code{severity} views.
 #' @examples
 #' theory <- tf_theory("demo-1", "A demonstration theory") |>
 #'   tf_add_construct("c_arousal", "Arousal", "Bodily activation.") |>

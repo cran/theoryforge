@@ -4,29 +4,138 @@
 \alias{tf_litmap}
 \title{Bibliometric map of a literature corpus (deterministic)}
 \usage{
-tf_litmap(corpus, min_link = 2)
+tf_litmap(
+  corpus,
+  min_link = 2,
+  method = "components",
+  min_cocitation = NULL,
+  min_theme_size = 2,
+  max_theme_size = 10,
+  max_df = 1
+)
 }
 \arguments{
-\item{corpus}{A corpus object (named list), e.g. from \code{\link[=tf_read_corpus]{tf_read_corpus()}}.}
+\item{corpus}{A corpus object (named list), such as one from
+\code{\link[=tf_read_corpus]{tf_read_corpus()}}.}
 
-\item{min_link}{Minimum co-occurrence count for an edge to be kept
-(default \code{2}).}
+\item{min_link}{Minimum co-occurrence count for a keyword pair to be kept
+(default \code{2}). A positive integer.}
+
+\item{method}{\code{"components"} (the default) or \code{"simple_centres"}.}
+
+\item{min_cocitation}{Minimum count for a reference pair to be kept in
+\code{co_citation}. \code{NULL} (the default) uses \code{min_link}.}
+
+\item{min_theme_size, max_theme_size}{The smallest theme kept (default
+\code{2}) and the largest a theme may grow (default \code{10}) with
+\code{"simple_centres"}. \code{min_theme_size} is a positive integer and
+\code{max_theme_size} an integer of at least 2 no smaller than
+\code{min_theme_size}.}
+
+\item{max_df}{A number from 0 to 1 (default \code{1}). With
+\code{"simple_centres"}, a keyword in more than this share of the records
+is a field term, left out of the map and listed in \code{field_terms}.
+The three theme settings are checked with either method, although only
+\code{"simple_centres"} reads them.}
 }
 \value{
-A named list with elements \code{n_records}, \code{keywords},
-\code{keyword_cooccurrence}, \code{themes}, and \code{co_citation}.
+A named list with elements \code{n_records}, \code{keywords} (the
+distinct keywords, sorted), \code{keyword_cooccurrence} (one
+\code{list(a, b, count)} per kept pair, \code{a} sorting before \code{b},
+in \code{(a, b)} order), \code{themes} (one \code{list(id, keywords, size)}
+per theme, numbered \code{theme_1}, \code{theme_2}, ... in the order of
+their first keyword) and \code{co_citation} (as
+\code{keyword_cooccurrence}, over the reference keys). With
+\code{"simple_centres"}, each theme also holds \code{centrality},
+\code{density} and \code{quadrant}, and the list ends with
+\code{method}, \code{parameters} (the five settings used) and
+\code{field_terms}.
 }
 \description{
-Computes keyword co-occurrence, thematic components, and reference
-co-citation for a corpus. Records iterate in file order.
+Computes keyword co-occurrence, thematic components and reference
+co-citation for a corpus. Records are read in file order.
+}
+\details{
+The corpus is checked before anything is counted. It must hold a
+\code{records} list of mappings (an empty list is an empty corpus). A
+keyword or reference that is an integer becomes its decimal string, so an
+unquoted PubMed or Scopus id keys the same work in R and in Python. One of
+\eqn{2^{53}} or more is refused, since R cannot hold every such integer
+exactly. A logical, a fraction or a nested value is
+refused: an unquoted \code{NO} (nitric oxide) or \code{on} in YAML is read
+as a logical, so quote it.
+
+A reference that holds a DOI is keyed by the DOI, lower-cased and without
+its resolver prefix, as \code{\link[=tf_new_evidence_dois]{tf_new_evidence_dois()}} compares DOIs. One work
+cited as \code{10.1016/J.BRAT.2015.10.002} in one record and as
+\code{https://doi.org/10.1016/j.brat.2015.10.002} in another is therefore
+one node, labelled \code{10.1016/j.brat.2015.10.002}. Any other reference,
+such as a Scopus or OpenAlex identifier, is compared exactly as written, and
+so is every keyword.
+
+Co-citation maps of real corpora are large. 200 OpenAlex records give about
+11,000 reference pairs that share two or more citing records, so
+\code{min_cocitation} can be set above \code{min_link}, and
+\code{\link[=tf_lit_diagram]{tf_lit_diagram()}} can draw only the strongest edges.
+
+\code{method} chooses how keywords are grouped into themes. With
+\code{"components"}, the default, a theme is a connected component of the
+keyword map, and on a real corpus one or a few keywords shared by most
+records join nearly every keyword into one. When the largest theme holds more
+than half the linked keywords, a warning says so: such themes, and any
+landscape built on them, do not describe the field. The result is returned
+unchanged.
+
+\code{"simple_centres"} is the co-word clustering of Coulter et al. (1998)
+and Cobo et al. (2011). Each link is weighted by the equivalence index
+\eqn{c^2 / (df_a df_b)}, where \eqn{c} counts the records holding both
+keywords and \eqn{df} the records holding each. The strongest link between
+two unassigned keywords seeds a theme, which takes its strongest unassigned
+neighbour until it holds \code{max_theme_size} keywords, ties going to the
+keyword first in code-point order. A keyword whose links all reach keywords
+already in themes joins none. Themes smaller than \code{min_theme_size} are
+dropped. Each theme gains its centrality (ten times the summed index of its
+links to the keywords of other themes) and its density (100 times the
+summed index of its internal links, over its size), the measures
+of Callon et al. (1991) as Cobo et al. (2011) scale them. It also gains its
+quadrant in the strategic diagram, split here at the median of each:
+\code{"motor"} (both high), \code{"basic"} (central but not dense),
+\code{"niche"} (dense but not central) or \code{"emerging_or_declining"}
+(both low). On real corpora, this gives bounded themes where components give
+one. Components remain the default for this release.
 }
 \examples{
 corpus <- list(
   schema_version = "1.0", id = "demo-corpus",
   records = list(
     list(id = "w1", keywords = list("arousal", "threat")),
-    list(id = "w2", keywords = list("arousal", "threat"))
+    list(id = "w2", keywords = list("arousal", "threat")),
+    list(id = "w3", keywords = list("avoidance", "exposure")),
+    list(id = "w4", keywords = list("avoidance", "exposure"))
   )
 )
 tf_litmap(corpus)
+
+# Simple centres on the frozen OpenAlex corpus, where components give one
+# theme.
+openalex <- tf_read_corpus(tf_example_path("openalex-panic-2026.corpus.yaml"))
+lm <- tf_litmap(openalex, method = "simple_centres")
+table(vapply(lm$themes, function(th) th$quadrant, character(1)))
+}
+\references{
+Callon, M., Courtial, J. P., & Laville, F. (1991). Co-word analysis as a
+tool for describing the network of interactions between basic and
+technological research: The case of polymer chemistry. \emph{Scientometrics,
+22}(1), 155-205. \doi{10.1007/BF02019280}
+
+Coulter, N., Monarch, I., & Konda, S. (1998). Software engineering as seen
+through its research literature: A study in co-word analysis. \emph{Journal
+of the American Society for Information Science, 49}(13), 1206-1223.
+\doi{10.1002/(SICI)1097-4571(1998)49:13<1206::AID-ASI7>3.0.CO;2-F}
+
+Cobo, M. J., López-Herrera, A. G., Herrera-Viedma, E., & Herrera, F.
+(2011). An approach for detecting, quantifying, and visualizing the
+evolution of a research field: A practical application to the Fuzzy Sets
+Theory field. \emph{Journal of Informetrics, 5}(1), 146-166.
+\doi{10.1016/j.joi.2010.10.002}
 }

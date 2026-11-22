@@ -343,15 +343,15 @@ theory</h1>
 
 
 <p><code>theoryforge</code> treats a scientific theory as a versioned,
-machine-checkable object. This vignette walks through the core loop of
-building a theory, checking its rigour and diagramming it (see the <a href="https://pablobernabeu.github.io/theoryforge/r/">package
-overview</a> for the R/Python parity guarantee).</p>
+machine-checkable object. This vignette shows how to build a theory,
+check its rigour and diagram it. The <a href="https://pablobernabeu.github.io/theoryforge/r/">package
+overview</a> describes the R/Python parity guarantee.</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(theoryforge)</span></code></pre></div>
 <div id="building-a-theory" class="section level2">
 <h2>Building a theory</h2>
 <p>A theory is built incrementally with the BUILDING-mode verbs. Each
-verb appends to the theory and records a provenance entry, and each
-returns the theory, so the steps compose with the native pipe.</p>
+verb appends to the theory, records a provenance entry and returns the
+theory, so the steps compose with the native pipe.</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a>theory <span class="ot">&lt;-</span> <span class="fu">tf_theory</span>(<span class="st">&quot;panic-network&quot;</span>, <span class="st">&quot;A network theory of panic&quot;</span>) <span class="sc">|&gt;</span></span>
 <span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>  <span class="fu">tf_add_construct</span>(<span class="st">&quot;c_arousal&quot;</span>, <span class="st">&quot;Physiological arousal&quot;</span>,</span>
 <span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>                   <span class="st">&quot;Bodily activation in response to a stressor.&quot;</span>,</span>
@@ -370,34 +370,43 @@ returns the theory, so the steps compose with the native pipe.</p>
 <span id="cb2-16"><a href="#cb2-16" tabindex="-1"></a></span>
 <span id="cb2-17"><a href="#cb2-17" tabindex="-1"></a><span class="fu">isTRUE</span>(<span class="fu">tf_validate</span>(theory)) <span class="co"># structural checks: required fields and enums</span></span></code></pre></div>
 <pre><code>[1] TRUE</code></pre>
-<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="co"># also checks referential integrity of ids and cross-references</span></span>
+<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="co"># also ids, cross-references and the rest of the schema</span></span>
 <span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a><span class="fu">isTRUE</span>(<span class="fu">tf_validate</span>(theory, <span class="at">full =</span> <span class="cn">TRUE</span>))</span></code></pre></div>
 <pre><code>[1] TRUE</code></pre>
 <p><code>tf_validate()</code> returns <code>TRUE</code> invisibly on
-success and stops with a message listing every problem otherwise, which
-is why the calls above are wrapped in <code>isTRUE()</code> to show the
-result. With <code>full = TRUE</code> it additionally checks referential
-integrity, that ids are unique and every cross-reference points to a
-declared id. It does not require any optional dependency.</p>
-<p>The failure path is the more informative one. Pointing a prediction
-at a proposition that was never declared leaves the structural pass
-untouched, since every required field is still present and well formed,
-so only <code>full = TRUE</code> reports the problem.</p>
+success and otherwise stops with a message listing every problem. The
+calls above wrap it in <code>isTRUE()</code> to show the result. With
+<code>full = TRUE</code>, it additionally checks referential integrity:
+that ids are unique and that every cross-reference points to a declared
+id. It then checks the rest of the schema, such as the evidence
+directions, a logical <code>passed</code> on each test outcome and the
+type of every other field. It does not require any optional
+dependency.</p>
+<p>A failed validation shows what the full pass adds. A prediction
+pointing at a proposition that was never declared still passes the
+structural checks, since every required field is present and well
+formed. Only <code>full = TRUE</code> reports the problem.</p>
 <div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a>broken <span class="ot">&lt;-</span> theory</span>
 <span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a>broken<span class="sc">$</span>predictions[[<span class="dv">1</span>]]<span class="sc">$</span>derives_from <span class="ot">&lt;-</span> <span class="st">&quot;p_missing&quot;</span></span>
 <span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a><span class="fu">tf_validate</span>(broken, <span class="at">full =</span> <span class="cn">TRUE</span>)</span></code></pre></div>
 <pre><code>Error:
 ! invalid theory object: prediction[0] derives_from &#39;p_missing&#39; is not a known proposition</code></pre>
-<p>The building vocabulary has two further verbs.
-<code>tf_add_assumption()</code> records an auxiliary assumption, and
-<code>tf_set_formal_model()</code> attaches a formal-model reference.
-Applied to a copy of the theory, they leave the original untouched.</p>
+<p>BUILDING mode has three further verbs.
+<code>tf_add_alternative()</code> registers a rival account, which a
+prediction can name in its <code>diagnostic_vs</code> to declare that it
+discriminates between the two. <code>tf_add_assumption()</code> records
+an auxiliary assumption, and <code>tf_set_formal_model()</code> attaches
+a formal-model reference. Because each verb returns a modified copy,
+assigning the result to a new object leaves the original theory
+untouched.</p>
 <div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a>extended <span class="ot">&lt;-</span> theory <span class="sc">|&gt;</span></span>
-<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>  <span class="fu">tf_add_assumption</span>(<span class="st">&quot;a1&quot;</span>, <span class="st">&quot;Arousal is measured at rest.&quot;</span>, <span class="at">added_for =</span> <span class="st">&quot;h1&quot;</span>) <span class="sc">|&gt;</span></span>
-<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a>  <span class="fu">tf_set_formal_model</span>(<span class="st">&quot;sem&quot;</span>, <span class="at">spec_ref =</span> <span class="st">&quot;panic-sem.lavaan&quot;</span>)</span></code></pre></div>
-<p>Every verb appends a provenance entry, recording the step, the action
-and its detail, so the record of how a theory was built travels with the
-object.</p>
+<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>  <span class="fu">tf_add_alternative</span>(<span class="st">&quot;alt_cognitive&quot;</span>, <span class="st">&quot;Cognitive model of panic&quot;</span>,</span>
+<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a>                     <span class="at">key_constructs =</span> <span class="st">&quot;catastrophic misinterpretation&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a>  <span class="fu">tf_add_assumption</span>(<span class="st">&quot;a1&quot;</span>, <span class="st">&quot;Arousal is measured at rest.&quot;</span>, <span class="at">protects =</span> <span class="st">&quot;h1&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb8-5"><a href="#cb8-5" tabindex="-1"></a>  <span class="fu">tf_set_formal_model</span>(<span class="st">&quot;sem&quot;</span>, <span class="at">spec_ref =</span> <span class="st">&quot;panic-sem.lavaan&quot;</span>)</span></code></pre></div>
+<p>The provenance entries are stored in the theory object and make up
+the record of how it was built. Each entry records the step, the action
+and its detail.</p>
 <div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(extended<span class="sc">$</span>provenance, as.data.frame))</span></code></pre></div>
 <pre><code>  step              action        detail
 1    1           tf_theory panic-network
@@ -405,11 +414,12 @@ object.</p>
 3    3    tf_add_construct      c_threat
 4    4  tf_add_proposition            p1
 5    5   tf_add_prediction            h1
-6    6   tf_add_assumption            a1
-7    7 tf_set_formal_model           sem</code></pre>
+6    6  tf_add_alternative alt_cognitive
+7    7   tf_add_assumption            a1
+8    8 tf_set_formal_model           sem</code></pre>
 <p>A theory can be written to and read back from disk. The format
-follows the file extension (<code>.json</code> for JSON, otherwise
-YAML).</p>
+follows the file extension, <code>.json</code> for JSON and otherwise
+YAML.</p>
 <div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a>path <span class="ot">&lt;-</span> <span class="fu">tempfile</span>(<span class="at">fileext =</span> <span class="st">&quot;.yaml&quot;</span>)</span>
 <span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="fu">tf_write</span>(theory, path)</span>
 <span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a>roundtrip <span class="ot">&lt;-</span> <span class="fu">tf_read</span>(path)</span>
@@ -419,11 +429,12 @@ YAML).</p>
 <div id="checking-rigour" class="section level2">
 <h2>Checking rigour</h2>
 <p><code>tf_check()</code> runs the 12-item rigour checklist defined in
-the vendored <code>rigor_checklist.yaml</code>.</p>
+the copy of <code>rigor_checklist.yaml</code> included in the
+package.</p>
 <div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>report <span class="ot">&lt;-</span> <span class="fu">tf_check</span>(theory)</span>
 <span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a></span>
 <span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a>report<span class="sc">$</span>aggregate_score   <span class="co"># weighted score, 0-100, rounded to 1 dp</span></span></code></pre></div>
-<pre><code>[1] 77.6</code></pre>
+<pre><code>[1] 87</code></pre>
 <div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>report<span class="sc">$</span>gate              <span class="co"># &quot;pass&quot;, &quot;blocked&quot;, or &quot;advisory&quot; (draft maturity)</span></span></code></pre></div>
 <pre><code>[1] &quot;pass&quot;</code></pre>
 <div class="sourceCode" id="cb17"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a>report<span class="sc">$</span>n_blockers_failed <span class="co"># count of failed blocker items</span></span></code></pre></div>
@@ -435,15 +446,21 @@ the vendored <code>rigor_checklist.yaml</code>.</p>
 <pre><code>[1] &quot;pass&quot;</code></pre>
 <div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a>report<span class="sc">$</span>items[[<span class="dv">1</span>]]<span class="sc">$</span>score   <span class="co"># numeric in [0, 1]</span></span></code></pre></div>
 <pre><code>[1] 1</code></pre>
-<p>Render it as JSON (valid, pretty-printed) or as an HTML fragment. The
-JSON string is an artefact in its own right, shown here verbatim:</p>
+<p>An item with nothing to assess, such as the redundancy screen of a
+theory with a single construct, has the status <code>&quot;n/a&quot;</code> and a
+<code>NULL</code> score. It is left out of the aggregate score, which is
+the weighted mean of the applicable items. <code>report$coverage</code>
+gives the applicable items’ share of the checklist’s weight.</p>
+<p><code>tf_report()</code> renders the report as valid, pretty-printed
+JSON or as an HTML fragment. The JSON string is shown here verbatim.</p>
 <div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a><span class="fu">cat</span>(<span class="fu">tf_report</span>(theory, <span class="at">format =</span> <span class="st">&quot;json&quot;</span>))</span></code></pre></div>
 <pre><code>{
   &quot;theory_id&quot;: &quot;panic-network&quot;,
   &quot;schema_version&quot;: &quot;1.0&quot;,
-  &quot;checklist_version&quot;: &quot;1.0&quot;,
+  &quot;checklist_version&quot;: &quot;2.0&quot;,
   &quot;maturity&quot;: &quot;building&quot;,
-  &quot;aggregate_score&quot;: 77.6,
+  &quot;aggregate_score&quot;: 87,
+  &quot;coverage&quot;: 0.92,
   &quot;gate&quot;: &quot;pass&quot;,
   &quot;n_blockers_failed&quot;: 0,
   &quot;items&quot;: [
@@ -461,28 +478,28 @@ JSON string is an artefact in its own right, shown here verbatim:</p>
       &quot;score&quot;: 1,
       &quot;weight&quot;: 0.1,
       &quot;severity_if_fail&quot;: &quot;warning&quot;,
-      &quot;citation&quot;: &quot;Meehl (1967, 1990)&quot;
+      &quot;citation&quot;: &quot;Meehl (1967, 1990a)&quot;
     },
     {
       &quot;id&quot;: &quot;risk_severity&quot;,
-      &quot;status&quot;: &quot;warn&quot;,
-      &quot;score&quot;: 0,
+      &quot;status&quot;: &quot;pass&quot;,
+      &quot;score&quot;: 0.9,
       &quot;weight&quot;: 0.1,
       &quot;severity_if_fail&quot;: &quot;warning&quot;,
-      &quot;citation&quot;: &quot;Mayo (2018); Meehl (1990)&quot;
+      &quot;citation&quot;: &quot;Popper (1959); Meehl (1967, 1990b)&quot;
     },
     {
       &quot;id&quot;: &quot;parsimony&quot;,
-      &quot;status&quot;: &quot;pass&quot;,
-      &quot;score&quot;: 1,
+      &quot;status&quot;: &quot;n/a&quot;,
+      &quot;score&quot;: null,
       &quot;weight&quot;: 0.08,
       &quot;severity_if_fail&quot;: &quot;warning&quot;,
-      &quot;citation&quot;: &quot;Forster &amp; Sober (1994); Lakatos (1970)&quot;
+      &quot;citation&quot;: &quot;Lakatos (1970); Meehl (1990a)&quot;
     },
     {
       &quot;id&quot;: &quot;non_redundancy&quot;,
       &quot;status&quot;: &quot;pass&quot;,
-      &quot;score&quot;: 0.857,
+      &quot;score&quot;: 1,
       &quot;weight&quot;: 0.1,
       &quot;severity_if_fail&quot;: &quot;warning&quot;,
       &quot;citation&quot;: &quot;Kelley (1927); Le et al. (2010); Lawson &amp; Robins (2021)&quot;
@@ -545,15 +562,15 @@ JSON string is an artefact in its own right, shown here verbatim:</p>
     }
   ]
 }</code></pre>
-<p>The HTML fragment drops straight into a page and renders as a real
-table:</p>
+<p>The HTML fragment can be inserted directly into a page, where it
+renders as a table.</p>
 <div class="sourceCode" id="cb27"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" tabindex="-1"></a><span class="fu">cat</span>(<span class="fu">tf_report</span>(theory, <span class="at">format =</span> <span class="st">&quot;html&quot;</span>))</span></code></pre></div>
 <section class="theoryforge-report">
 <h2>
 Rigour report: panic-network
 </h2>
 <p>
-Aggregate score: <strong>77.6</strong> · gate: <strong>pass</strong>
+Aggregate score: <strong>87.0</strong> · gate: <strong>pass</strong>
 </p>
 <table>
 <tr>
@@ -595,7 +612,7 @@ pass
 1.0
 </td>
 <td>
-Meehl (1967, 1990)
+Meehl (1967, 1990a)
 </td>
 </tr>
 <tr>
@@ -603,13 +620,13 @@ Meehl (1967, 1990)
 risk_severity
 </td>
 <td>
-warn
+pass
 </td>
 <td>
-0.0
+0.9
 </td>
 <td>
-Mayo (2018); Meehl (1990)
+Popper (1959); Meehl (1967, 1990b)
 </td>
 </tr>
 <tr>
@@ -617,13 +634,13 @@ Mayo (2018); Meehl (1990)
 parsimony
 </td>
 <td>
-pass
+n/a
 </td>
 <td>
-1.0
+n/a
 </td>
 <td>
-Forster &amp; Sober (1994); Lakatos (1970)
+Lakatos (1970); Meehl (1990a)
 </td>
 </tr>
 <tr>
@@ -634,7 +651,7 @@ non_redundancy
 pass
 </td>
 <td>
-0.857
+1.0
 </td>
 <td>
 Kelley (1927); Le et al. (2010); Lawson &amp; Robins (2021)
@@ -742,17 +759,19 @@ Scheel et al. (2021); Szollosi et al. (2020)
 </section>
 <div id="screening-for-redundant-constructs" class="section level3">
 <h3>Screening for redundant constructs</h3>
-<p>The lexical redundancy screen reports the Jaccard similarity of every
-pair of construct definitions, sorted by descending similarity.</p>
+<p>The lexical redundancy screen reports the Jaccard similarity and the
+overlap coefficient of every pair of construct definitions, sorted by
+descending similarity. A pair is flagged for review when the definitions
+are near duplicates or one is contained in the other.</p>
 <div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a><span class="fu">tf_redundancy_check</span>(theory)</span></code></pre></div>
-<pre><code>          a        b similarity flag
-1 c_arousal c_threat      0.143   ok</code></pre>
+<pre><code>          a        b similarity overlap flag
+1 c_arousal c_threat      0.143    0.25   ok</code></pre>
 <p>The lexical screen is deterministic but shallow. When a semantic
 comparison is wanted, <code>tf_embedding_redundancy()</code> takes any
 embedder that maps a definition to a numeric vector and reports the
 cosine similarity of each construct pair. It needs no optional
-dependency, since the embedder is supplied by the caller. A toy
-bag-of-words embedder stands in for a real language model here.</p>
+dependency, since the embedder is supplied by the caller. Here, a toy
+bag-of-words embedder stands in for a language model.</p>
 <div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a>vocab <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;bodily&quot;</span>, <span class="st">&quot;activation&quot;</span>, <span class="st">&quot;appraised&quot;</span>, <span class="st">&quot;danger&quot;</span>, <span class="st">&quot;salience&quot;</span>)</span>
 <span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a>embedder <span class="ot">&lt;-</span> <span class="cf">function</span>(def) {</span>
 <span id="cb30-3"><a href="#cb30-3" tabindex="-1"></a>  words <span class="ot">&lt;-</span> <span class="fu">strsplit</span>(<span class="fu">tolower</span>(def), <span class="st">&quot;[^a-z]+&quot;</span>)[[<span class="dv">1</span>]]</span>
@@ -781,12 +800,12 @@ DOT, and the causal DAG uses dagitty syntax.</p>
 <pre><code>dag {
   c_arousal -&gt; c_threat
 }</code></pre>
-<p>The DOT strings render with any Graphviz tool, and
-<code>tf_render_diagram()</code> does this without leaving R: it returns
-a DiagrammeR widget for the viewer and for R Markdown, or a standalone
-SVG string with <code>as = &quot;svg&quot;</code>. The packages it uses are
-optional, in Suggests, so the deterministic core stays dependency-free.
-Rendered, the nomological net above reads as a figure.</p>
+<p>The DOT strings render with any Graphviz tool. In R,
+<code>tf_render_diagram()</code> returns them as a DiagrammeR widget for
+the viewer and for R Markdown, or as a standalone SVG string with
+<code>as = &quot;svg&quot;</code>. The packages it uses are optional and listed in
+Suggests, so the rest of the package works without them. The figure
+below is drawn from the nomological-net DOT printed above.</p>
 <div class="sourceCode" id="cb36"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" tabindex="-1"></a><span class="fu">cat</span>(</span>
 <span id="cb36-2"><a href="#cb36-2" tabindex="-1"></a>  <span class="st">&#39;&lt;div class=&quot;tf-figure tf-diagram&quot;&gt;&#39;</span>,</span>
 <span id="cb36-3"><a href="#cb36-3" tabindex="-1"></a>  <span class="fu">tf_render_diagram</span>(theory, <span class="st">&quot;nomological_net&quot;</span>, <span class="at">as =</span> <span class="st">&quot;svg&quot;</span>),</span>
@@ -824,18 +843,18 @@ c_arousal-&gt;c_threat
 </g> </g>
 </svg>
 </div>
-<p>The causal DAG is the one view this does not cover, since it emits
-dagitty syntax rather than DOT. Paste it into a dagitty tool such as <a href="https://dagitty.net">dagitty.net</a> instead.
-<code>tf_implications()</code> reads the same subgraph without leaving
-R, checking it for acyclicity and returning the conditional
-independencies it entails, which the Developing and testing article
-works through.</p>
+<p>The causal DAG is the one view that <code>tf_render_diagram()</code>
+does not render, since it is written in dagitty syntax. Paste it into a
+dagitty tool such as <a href="https://dagitty.net">dagitty.net</a>
+instead. Within R, <code>tf_implications()</code> checks the causal DAG
+for acyclicity and returns the conditional independencies it entails,
+which the article ‘Developing and testing a theory’ works through.</p>
 </div>
 <div id="simulation" class="section level2">
 <h2>Simulation</h2>
 <p><code>tf_simulate()</code> treats each construct as a state variable
 and integrates the signed proposition network as a linear dynamical
-system. The trajectory is deterministic:</p>
+system. The trajectory is deterministic.</p>
 <div class="sourceCode" id="cb37"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">tf_simulate</span>(theory, <span class="at">steps =</span> <span class="dv">5</span>)</span>
 <span id="cb37-2"><a href="#cb37-2" tabindex="-1"></a><span class="fu">unlist</span>(sim<span class="sc">$</span>states)</span></code></pre></div>
 <pre><code>[1] &quot;c_arousal&quot; &quot;c_threat&quot; </code></pre>
@@ -843,10 +862,21 @@ system. The trajectory is deterministic:</p>
 <pre><code>[1] 1 1</code></pre>
 <div class="sourceCode" id="cb41"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" tabindex="-1"></a><span class="fu">unlist</span>(sim<span class="sc">$</span>trajectory[[<span class="dv">6</span>]]) <span class="co"># after five Euler steps</span></span></code></pre></div>
 <pre><code>[1] 0.773781 1.181034</code></pre>
-<p>The two states separate immediately: arousal, which receives no
-incoming coupling, decays under the damping term, while perceived threat
-is pushed up by the positive coupling from arousal before the decay
+<p>The two states separate immediately. Arousal, which receives no
+incoming coupling, decays under the damping term. Perceived threat is
+pushed up by the positive coupling from arousal before the decay
 eventually takes over.</p>
+<p>The default <code>method = &quot;euler&quot;</code> takes fixed explicit steps,
+which stay close to the solution only while <code>dt</code> is small
+against the network’s rates. The function warns when the Euler
+trajectory departs from the exact solution by more than 5 per cent.
+<code>method = &quot;exact&quot;</code> propagates the system with its matrix
+exponential, so each row is the solution at its time for any
+<code>dt</code>. It will become the default in the next minor
+release.</p>
+<div class="sourceCode" id="cb43"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" tabindex="-1"></a>exact <span class="ot">&lt;-</span> <span class="fu">tf_simulate</span>(theory, <span class="at">steps =</span> <span class="dv">5</span>, <span class="at">method =</span> <span class="st">&quot;exact&quot;</span>)</span>
+<span id="cb43-2"><a href="#cb43-2" tabindex="-1"></a><span class="fu">unlist</span>(exact<span class="sc">$</span>trajectory[[<span class="dv">6</span>]]) <span class="co"># the exact solution at time 0.5</span></span></code></pre></div>
+<pre><code>[1] 0.778801 1.168201</code></pre>
 </div>
 
 

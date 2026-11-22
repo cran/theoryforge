@@ -7,12 +7,17 @@
 tf_render_report(theory, path, title = NULL, render = FALSE, to = "html")
 }
 \arguments{
-\item{theory}{A theory object (named list), e.g. from \code{\link[=tf_read]{tf_read()}}.}
+\item{theory}{A theory object (named list), such as one from \code{\link[=tf_read]{tf_read()}}.}
 
-\item{path}{Destination path; any extension is replaced with \code{.qmd}.}
+\item{path}{Destination path. Any extension is replaced with \code{.qmd}.}
 
-\item{title}{Optional report title; defaults to
-\code{"theoryforge report: <title-or-id>"}. Double quotes are escaped.}
+\item{title}{Optional report title. It defaults to
+\code{"theoryforge report: <title-or-id>"}, also when \code{NULL},
+\code{NA} or empty. It is written as a YAML double-quoted scalar with
+backslashes, double quotes and control characters escaped, so a YAML
+parser reads back exactly the string passed. Quarto then reads the title as Markdown, so
+raw TeX such as \verb{\\emph\{\}} is dropped from HTML output and \verb{$\\alpha$}
+becomes mathematics.}
 
 \item{render}{When \code{TRUE}, run \code{quarto render} on the written file
 and stop if it exits non-zero.}
@@ -27,7 +32,8 @@ Writes a standalone Quarto report to \code{path} (forced to a \code{.qmd}
 suffix): a YAML header (\code{title}, \code{format}) followed by the
 deterministic \code{tf_dossier(theory)} body. Returns the written path. When
 \code{render = TRUE}, invokes \code{quarto render}, which requires a Quarto
-installation, and stops if that render fails.
+installation, and stops if that render fails. It stops before writing
+anything when \code{\link[=tf_check]{tf_check()}} refuses the theory.
 }
 \examples{
 theory <- tf_theory("demo-1", "A demonstration theory") |>

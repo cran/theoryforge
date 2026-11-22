@@ -32,11 +32,14 @@ NULL
 #' [tf_redundancy_check()], and its results are only as reproducible as the
 #' supplied \code{embedder}.
 #'
-#' @param theory A theory object (named list), e.g. from [tf_read()].
+#' @param theory A theory object (named list), such as one from [tf_read()].
 #' @param embedder A function mapping a definition string to a numeric vector.
-#' @param threshold Cosine threshold for the \code{"review"} flag; defaults to
-#'   the checklist's \code{redundancy_similarity_max}.
-#' @return A data frame with columns \code{a}, \code{b}, \code{cosine},
+#' @param threshold Cosine threshold for the \code{"review"} flag. It defaults
+#'   to the checklist's \code{embedding_similarity_max} (0.85). How high a cosine
+#'   two unrelated definitions reach depends on the embedding model, so a
+#'   threshold suited to one model may flag everything or nothing under
+#'   another, and the value is best set for the model in use.
+#' @return A data frame with columns \code{a}, \code{b}, \code{cosine} and
 #'   \code{flag}.
 #' @examples
 #' theory <- tf_theory("demo-1", "A demonstration theory") |>
@@ -53,7 +56,7 @@ NULL
 tf_embedding_redundancy <- function(theory, embedder, threshold = NULL) {
   T <- theory
   if (is.null(threshold)) {
-    threshold <- tf_checklist()$thresholds$redundancy_similarity_max
+    threshold <- tf_checklist()$thresholds$embedding_similarity_max
   }
   cons <- .tf_list(T, "constructs")
   ids <- vapply(cons, function(c) .tf_str(c, "id"), character(1))
@@ -66,11 +69,10 @@ tf_embedding_redundancy <- function(theory, embedder, threshold = NULL) {
   if (n >= 2L) {
     for (i in seq_len(n - 1L)) {
       for (j in (i + 1L):n) {
-        # Unequal or empty vectors have no defensible cosine, and the two
-        # engines read them differently by accident (R recycled the shorter
-        # vector, Python truncated the longer), so the same embedder produced
-        # two confident, different similarities. Refuse instead of picking a
-        # reading.
+        # Unequal or empty vectors have no defensible cosine: R's sum(a * b)
+        # would recycle the shorter vector and a plain Python zip() truncate
+        # the longer, so the same embedder could give two confident, different
+        # similarities. Refuse instead of picking a reading.
         la <- length(vecs[[i]])
         lb <- length(vecs[[j]])
         if (la == 0L || lb == 0L || la != lb) {
